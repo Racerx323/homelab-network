@@ -23,6 +23,8 @@ hosts:
     dns_names:
       - svmf.local.theama.co
       - munin.local.theama.co
+    pending_dns_names:
+      - ntpviz.local.theama.co
     canonical_ptr: svmf.local.theama.co
     network_acceptance:
       operation_id: svmf-network-static-20261021-v1

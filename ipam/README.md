@@ -25,3 +25,9 @@ unobserved. See the [accepted network review](../Ubiquiti/svmf-static-network-re
 The exact backup and consumed operation state remain retained. Munin/svmf IPv6
 DNS publication passed October 21 at 10:12:30 CDT; monitoring/client refresh
 acceptance remains separate and pending.
+
+The approved ntpviz design reserves `ntpviz.local.theama.co` as an additional
+name for the same addresses. `pending_dns_names` records preparation only;
+publication and ordinary-name acceptance remain with the
+[DNS owner](../../homelab-dns/Unbound/docs/ntpviz-records.md). Canonical PTR and
+existing accepted names are unchanged.
