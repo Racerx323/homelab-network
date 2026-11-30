@@ -6,6 +6,13 @@ exclude: (?:^|/)(?:\.vexp|\.agents)/
 repos:
   - repo: local
     hooks:
+      - id: ntp-nat-publication-offline
+        name: NTP NAT publication and paired recovery contracts
+        entry: python3 -I -B Ubiquiti/test_ntp_nat_publication.py
+        language: system
+        files: ^(?:Ubiquiti/(?:ntp-nat-publication|test_ntp_nat_publication)\.py|\.pre-commit-config\.yaml)$
+        pass_filenames: false
+
       - id: munin-master-profile-offline
         name: Munin master profile persistence offline tests
         entry: python3 -I -B Ubiquiti/munin-master-profile/test_persist.py
