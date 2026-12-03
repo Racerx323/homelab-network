@@ -10,6 +10,8 @@ import json
 import os
 from pathlib import Path
 import signal
+import shlex
+import ipaddress
 import socket
 import ssl
 import stat
@@ -182,6 +184,124 @@ def probe_result(directory, spec, want_success):
     return rows
 
 
+def replacement_result(raw, spec, want_success, admitted=None):
+    records = [json.loads(line) for line in raw.splitlines()]
+    require(records and records[-1]['phase'] == 'complete', 'incomplete host observation')
+    result = records[-1]['value']
+    identity = result['identity']
+    profile = spec['host_profile']
+    require(identity['hostname'] == profile['hostname'] and identity['mac'] == spec['mac']
+            and identity['hashes'] == profile['protected_sha256'], 'host observation identity drift')
+    require(str(uuid.UUID(identity['boot_id'])) == identity['boot_id'], 'boot ID shape')
+    if admitted is not None:
+        require(identity == admitted, 'operation host continuity drift')
+    recipe = spec['probe_recipe']
+    expected = {(host, family) for host in recipe['upstreams'] for family in (4, 6)}
+    routes = result['routes']
+    require(len(routes) == 6 and {(x['endpoint']['hostname'], x['endpoint']['family'])
+                                  for x in routes} == expected, 'route coverage')
+    require(all(len(x['route']) == 1 and x['route'][0]['dev'] == 'eth0'
+                for x in routes), 'route interface')
+    rows = result['probes']
+    require(len(rows) == 12, 'probe count')
+    for context, uid, gid in [('root', 0, 0), ('ntp', recipe['ntp_uid'], recipe['ntp_gid'])]:
+        selected = [x for x in rows if x['context'] == context]
+        require(len(selected) == 6 and {(x['hostname'], x['family']) for x in selected} == expected,
+                'account/family probe coverage')
+        for row in selected:
+            require((row['uid'], row['gid'], row['port']) == (uid, gid, 4460), 'probe account/port')
+            address = ipaddress.ip_address(row['address'])
+            local = ipaddress.ip_address(row['local_address'])
+            require(address.is_global and address.version == row['family'] == local.version
+                    and not local.is_unspecified, 'probe address binding')
+            route = next(x for x in routes if (x['endpoint']['hostname'], x['endpoint']['family'])
+                         == (row['hostname'], row['family']))
+            require(route['endpoint']['address'] == row['address'], 'probe/route endpoint mismatch')
+            if want_success:
+                require(row['connected'] is True, 'dual-stack TCP acceptance failed')
+    return result
+
+
+def replacement_capture(directory, spec, files, label, checkpoint):
+    folder = directory / label
+    folder.mkdir(mode=0o700)  # One observation per phase; no transport-loss replay.
+    profile = spec['host_profile']
+    argv = ['ssh', '-i', profile['identity_file'], '-o', 'BatchMode=yes', '-o',
+            'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes', '-o',
+            'HostKeyAlias=' + profile['host_key_alias'], '-o',
+            'UserKnownHostsFile=' + profile['known_hosts'], '-o', 'ConnectTimeout=10',
+            profile['username'] + '@' + profile['address'],
+            'sudo -n /usr/bin/python3 -I -B -c ' + shlex.quote(files['host_probe.py'].decode())]
+    payload = encoded({'profile': profile, 'recipe': spec['probe_recipe'],
+                       'network_source': files['network.py'].decode()})
+    checkpoint(label + '-intent.json', {'argv': argv, 'input_sha256': sha(payload)})
+    status = {'returncode': None, 'timed_out': False, 'started_epoch': time.time(),
+              'started_monotonic': time.monotonic()}
+    try:
+        with (folder / 'stdout.jsonl').open('xb') as out, (folder / 'stderr.log').open('xb') as err:
+            result = subprocess.run(argv, input=payload, stdout=out, stderr=err, timeout=110)
+            status['returncode'] = result.returncode
+    except subprocess.TimeoutExpired:
+        status['timed_out'] = True
+        raise ValueError('bounded host observation timed out; never replay')
+    finally:
+        status.update(finished_epoch=time.time(), finished_monotonic=time.monotonic())
+        write(folder / 'status.json', status)
+    require(status['returncode'] == 0, 'host observation failed; retained output')
+    admitted_path = directory / 'before' / 'identity.json'
+    admitted = json.loads(private(admitted_path)) if label != 'before' else None
+    observed = replacement_result(private(folder / 'stdout.jsonl', 2 * 1024 ** 2), spec,
+                                  label.startswith('after'), admitted)
+    write(folder / 'identity.json', observed['identity'])
+    return observed['probes']
+
+
+def wait_for_settling(seconds, label, checkpoint):
+    started = time.monotonic()
+    deadline = started + seconds
+    checkpoint(label + '-wait-start.json', {'started_epoch': time.time(),
+               'started_monotonic': started, 'deadline_monotonic': deadline, 'seconds': seconds})
+    while time.monotonic() < deadline:
+        time.sleep(min(60, deadline - time.monotonic()))
+    checkpoint(label + '-wait-complete.json', {'finished_epoch': time.time(),
+               'elapsed_seconds': time.monotonic() - started})
+
+
+def recovery_matches_before(directory, spec, label):
+    before = replacement_result(private(directory / 'before/stdout.jsonl'), spec, False)
+    observed = replacement_result(private(directory / label / 'stdout.jsonl'), spec, False,
+                                  before['identity'])
+    def signature(result):
+        return sorted((x['hostname'], x['family'], x['context'], x['connected'])
+                      for x in result['probes'])
+    require(signature(observed) == signature(before),
+            'controller restored but packet behavior differs from admission')
+
+
+def settled_observation(api, policy, baseline, spec, directory, label, observe, checkpoint):
+    # Only freshly assembled replacement reviews bind this observation budget.
+    require(spec['settling'] == {'initial_seconds': 180, 'confirmation_seconds': 30,
+                                 'rounds': 2}, 'closed settling contract')
+    def readback(suffix):
+        snapshot = api.snapshot()
+        checkpoint(label + '-' + suffix + '-controller.json', snapshot)
+        if label == 'after':
+            policy.accepted(snapshot, baseline, spec)
+        else:
+            require(not policy.unchanged(snapshot, baseline, spec), 'owned policies remain')
+    wait_for_settling(180, label, checkpoint)
+    readback('settled')
+    observe(label, checkpoint)
+    if label == 'recovery':
+        recovery_matches_before(directory, spec, label)
+    wait_for_settling(30, label + '-confirmation', checkpoint)
+    readback('confirmation')
+    observe(label + '-confirmation', checkpoint)
+    if label == 'recovery':
+        recovery_matches_before(directory, spec, label + '-confirmation')
+    readback('final')
+
+
 def capture(directory, spec, label, checkpoint):
     child = spec['children'][label]
     folder = directory / label
@@ -224,6 +344,10 @@ def execute(args):
     require(info.st_uid == os.getuid() and not info.st_mode & 0o077, 'private operation directory')
     files = unpack(args.bundle, args.sha256)
     spec = json.loads(files['spec.json'])
+    if 'settling' in spec:
+        require(spec['capture_mode'] == 'host-stdin' and
+                spec['settling'] == {'initial_seconds': 180, 'confirmation_seconds': 30, 'rounds': 2},
+                'closed settling contract')
     baseline = json.loads(files['baseline.json'])
     policy = module(files['policy.py'])
     for name, digest in spec['execution_inputs'].items():
@@ -238,17 +362,29 @@ def execute(args):
         write(attempt / name, value)
 
     api = API(spec, baseline)
+    replacement = spec.get('capture_mode') == 'host-stdin'
+    settling = replacement and 'settling' in spec
+
+    def observe(label, record):
+        if replacement:
+            return replacement_capture(directory, spec, files, label, record)
+        return capture(directory, spec, label, record)
+
     mutated = False
     try:
         if args.mode == 'apply':
             require(spec['prepared_epoch'] - 300 <= time.time() < spec['start_before_epoch'], 'execution window')
-            capture(directory, spec, 'before', checkpoint)
-            before = json.loads(private(directory / 'before' / 'unifi-report.json'))
-            require(policy.from_report(before, spec) == baseline, 'preflight controller snapshot drift')
+            observe('before', checkpoint)
+            if not replacement:
+                before = json.loads(private(directory / 'before' / 'unifi-report.json'))
+                require(policy.from_report(before, spec) == baseline, 'preflight controller snapshot drift')
             api.authenticate()
             mutated = True  # Recovery discovers exact owned objects even if POST reply is lost.
             policy.apply(api, baseline, spec, checkpoint)
-            capture(directory, spec, 'after', checkpoint)
+            if settling:
+                settled_observation(api, policy, baseline, spec, directory, 'after', observe, checkpoint)
+            else:
+                observe('after', checkpoint)
             policy.accepted(api.snapshot(), baseline, spec)
             checkpoint('accepted.json', {'state': 'policy_and_tcp_accepted', 'time_service_accepted': False})
         else:
@@ -258,8 +394,20 @@ def execute(args):
             api.authenticate()
             policy.recover(api, baseline, spec, checkpoint)
             # Recovery probes run once only; preserve an earlier interrupted capture.
-            if not (directory / 'recovery' / 'unifi-execution.json').exists():
-                capture(directory, spec, 'recovery', checkpoint)
+            recovery_marker = directory / 'recovery' if replacement else directory / 'recovery' / 'unifi-execution.json'
+            if not recovery_marker.exists():
+                if settling:
+                    settled_observation(api, policy, baseline, spec, directory, 'recovery', observe, checkpoint)
+                else:
+                    observe('recovery', checkpoint)
+            elif replacement:
+                admitted = json.loads(private(directory / 'before/identity.json'))
+                replacement_result(private(directory / 'recovery/stdout.jsonl'), spec, False, admitted)
+                require((directory / 'recovery/identity.json').is_file(), 'recovery observation incomplete')
+                if settling:
+                    for label in ('recovery', 'recovery-confirmation'):
+                        recovery_matches_before(directory, spec, label)
+                        require((directory / label / 'identity.json').is_file(), 'recovery confirmation incomplete')
         return {'state': 'accepted' if args.mode == 'apply' else 'recovered'}
     except Exception as error:
         checkpoint('failure.json', {'error_class': type(error).__name__,
@@ -272,7 +420,11 @@ def execute(args):
                 fresh = API(spec, baseline)
                 fresh.authenticate()
                 policy.recover(fresh, baseline, spec, lambda n, v: write(recovery / n, v))
-                capture(directory, spec, 'recovery', lambda n, v: write(recovery / n, v))
+                record = lambda n, v: write(recovery / n, v)
+                if settling:
+                    settled_observation(fresh, policy, baseline, spec, directory, 'recovery', observe, record)
+                else:
+                    observe('recovery', record)
                 return {'state': 'recovered_after_failure', 'time_service_accepted': False}
             except Exception as recovery_error:
                 write(recovery / 'failure.json', {'error_class': type(recovery_error).__name__,

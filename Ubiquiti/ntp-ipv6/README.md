@@ -8,6 +8,15 @@ the firewall transaction and address-management decision. Follow
 access. The operator selected automated API execution and confirmed full
 read/write capability for `AUDIT_LOCAL`; the credential name is not its role.
 
+## Replacement host preparation
+
+The [replacement-host correction](REPLACEMENT-HOST.md) adds the new host's two
+permits while preserving the accepted peer. It is prepared, not authorized for
+execution; its current-state inputs do not replay the historical peer operation.
+Future replacement reviews bind a 180-second settling period after publication
+and rollback, followed by two observations at least 30 seconds apart. Recovery
+must reproduce admission connectivity; controller readback alone is insufficient.
+
 ## Separate Munin master reservation inspection
 
 The standalone `inspect-munin-source.py` prepares a read-only review for the
@@ -202,3 +211,8 @@ and 43 active clients. The selected IPv6 fields and relevant prefix fields were
 not exposed. This is limited query/projection coverage, not proof of unused ULA
 or missing IPv6 configuration. Preserve future authorized DAD and guarded recovery;
 retain the exact consumed archive and do not replay the stage.
+
+Replacement preparation uses `prepare.py --replacement-profile <private-json>`
+with `--evidence`, `--ntp-repo`, `--output` and `--operation-id`. It produces an
+unsealed assembly; the legacy peer diagnostic arguments are not used. See the
+[replacement contract](REPLACEMENT-HOST.md) for required inputs and evidence limits.

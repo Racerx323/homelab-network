@@ -25,6 +25,95 @@ def load(name):
 r, p = load('run'), load('policy')
 
 
+def prepare_replacement(args):
+    """Assemble declared replacement inputs without sealing or target contact."""
+    profile = json.loads(r.private(args.replacement_profile))
+    required = {'hostname', 'mac', 'address', 'username', 'host_key_alias',
+                'known_hosts', 'identity_file', 'protected_sha256'}
+    r.require(set(profile) == required, 'closed replacement profile')
+    r.require(profile['hostname'] == 'j2-svntp' and profile['username'] == 'ama', 'replacement identity')
+    r.require(profile['address'] == '10.1.0.50' and profile['host_key_alias'] == '10.1.3.21',
+              'replacement SSH destination/pin')
+    r.require(set(profile['protected_sha256']) == {'/etc/ntp.conf', '/etc/ntpsec-timeservice.json',
+                                                  '/etc/systemd/system/timeservice.service'},
+              'protected configuration scope')
+    r.require(all(re.fullmatch('[0-9a-f]{64}', x) for x in profile['protected_sha256'].values()),
+              'protected digest shape')
+    r.require(all(Path(profile[k]).is_absolute() for k in ('known_hosts', 'identity_file')),
+              'absolute SSH paths')
+    evidence = args.evidence.resolve()
+    hashes = json.loads(r.private(evidence / 'input-sha256.json'))
+    for name in ('spec.json', 'baseline.json', 'candidates-disabled.json'):
+        path = evidence / name
+        r.require(r.sha(r.private(path)) == hashes[str(path)], 'prepared input changed: ' + name)
+    spec = json.loads(r.private(evidence / 'spec.json'))
+    baseline = json.loads(r.private(evidence / 'baseline.json'))
+    r.require(spec['hostname'] == profile['hostname'] and spec['mac'] == profile['mac'],
+              'prepared target mismatch')
+    r.require(re.fullmatch(r'ntp-ipv6-permit-[0-9]{8}-v[1-9][0-9]*', args.operation_id), 'operation ID')
+    spec['operation_id'] = args.operation_id
+    r.require(not p.owned(baseline, spec), 'operation already present')
+    # Exercise baseline comparison before assembly; live apply repeats it before POST.
+    p.unchanged(baseline, baseline, spec)
+    recipe_path = args.ntp_repo / 'ntpsec/configs/nts-transport-inspection.json'
+    helper_path = args.ntp_repo / 'ntpsec/scripts/inspect-nts-network.py'
+    recipe = json.loads(recipe_path.read_bytes())
+    helper = r.module(helper_path.read_bytes())
+    helper.validate_recipe(recipe)
+    r.require(recipe['site_id'] == spec['site_id'], 'controller site mismatch')
+    pins = r.private(Path(profile['known_hosts']))
+    r.require(any(line.split()[:2] == [profile['host_key_alias'], 'ssh-ed25519']
+                  for line in pins.decode().splitlines()), 'existing host pin missing')
+    spec.update(capture_mode='host-stdin', host_profile=profile, probe_recipe=recipe,
+                settling={'initial_seconds': 180, 'confirmation_seconds': 30, 'rounds': 2},
+                prepared_epoch=int(time.time()), start_before_epoch=int(time.time()) + 86400)
+    sources = {name: HERE / name for name in ('run.py', 'policy.py', 'prepare.py', 'host_probe.py')}
+    sources['network.py'] = helper_path
+    spec['source_files'] = {name: {'path': str(path.resolve()), 'sha256': r.sha(path.read_bytes())}
+                            for name, path in sources.items()}
+    spec['execution_inputs'] = {str(Path(profile['known_hosts'])): r.sha(pins)}
+    files = {name: path.read_bytes() for name, path in sources.items()}
+    files.update({'spec.json': r.encoded(spec), 'baseline.json': r.encoded(baseline),
+                  'candidates.json': r.encoded(p.candidates(spec))})
+    files['review.md'] = (f"# Replacement-host IPv6 permit correction: {args.operation_id}\n\n"
+        "Unsealed assembly; execution is not authorized.\n\n"
+        f"Target {profile['hostname']} ({profile['address']}), MAC {profile['mac']}. "
+        "Add only IPv6 UDP/123 and TCP/4460 permits through the existing owner transaction. "
+        "Preserve peer rules and all unrelated controller state.\n\n"
+        "Fresh SSH admission uses the existing pinned key and hostname; capture the current "
+        "boot ID and require continuity thereafter. Verify protected configuration hashes, "
+        "inactive/disabled timeservice, account identity and eth0 routes. Each before/after/"
+        "conditional-recovery observation permits twelve TCP connects through the frozen "
+        "probe helper, with a 90-second remote alarm and 110-second controller wait. "
+        "No target files, service changes, NTS handshakes or UDP probes. Partial stdout, "
+        "stderr and terminal/timeout status are retained; no observation replay.\n\n"
+        "The API verifies the complete baseline before creating either disabled policy, "
+        "then performs ordered publication/readback. All twelve post-change connects must "
+        "pass in both rounds. On failure after possible mutation, recover only exact operation-owned "
+        "additions and perform the bounded recovery observations. One explicit recovery continuation may complete "
+        "interrupted rollback; it never repeats an existing observation. Controller drift "
+        "holds recovery. API bounds remain 240 requests, 64 MiB, 10-second socket waits "
+        "and 600 seconds per API client. After publication and after rollback, wait 180 "
+        "seconds without probes/writes, re-read policy state, observe twelve fresh TCP "
+        "connections, wait at least 30 more seconds, then repeat observation/readback. "
+        "Each labeled observation runs once: at most 60 connects across admission, two "
+        "acceptance rounds and two recovery rounds. Both acceptance rounds must pass "
+        "all connections; both recovery rounds must match the admission success/failure "
+        "matrix. A mismatch is controller-restored but packet-behavior-unconfirmed, "
+        "not recovery acceptance. Partial observations are never retried. No wait proves "
+        "gateway completion by itself. Controller loss can leave the narrow permits pending "
+        "recovery; no independent gateway rollback timer exists.\n\n"
+        "Before sealing, verify every source_files digest against its owner and every "
+        "manifest member; bind the executable archive and a fresh start deadline. "
+        "Separate execution approval and current management access/no-concurrent-policy-work "
+        "confirmation are required. Target clockmaker recovery verification remains separate.\n").encode()
+    files['manifest.json'] = r.encoded({name: r.sha(raw) for name, raw in files.items()})
+    args.output.mkdir(mode=0o700)
+    for name, raw in files.items():
+        r.write(args.output / name, raw)
+    return {'state': 'assembled_unsealed', 'directory': str(args.output), 'target_contact': False}
+
+
 def prepare(args):
     r.require(re.fullmatch(r'ntp-ipv6-permit-[0-9]{8}-v[1-9][0-9]*', args.operation_id), 'operation ID')
     evidence = args.evidence.resolve()
@@ -188,8 +277,16 @@ Conditional continuation uses the same command with `--mode recover`.
 if __name__ == '__main__':
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('evidence', 'ntp-repo', 'source-dir', 'output', 'openapi'):
+    for name in ('evidence', 'ntp-repo', 'output'):
         parser.add_argument('--' + name, type=Path, required=True)
-    parser.add_argument('--source-sha256', required=True)
+    for name in ('source-dir', 'openapi', 'replacement-profile'):
+        parser.add_argument('--' + name, type=Path)
+    parser.add_argument('--source-sha256')
     parser.add_argument('--operation-id', required=True)
-    print(json.dumps(prepare(parser.parse_args()), sort_keys=True))
+    args = parser.parse_args()
+    if args.replacement_profile:
+        result = prepare_replacement(args)
+    else:
+        r.require(args.source_dir and args.openapi and args.source_sha256, 'legacy preparation inputs required')
+        result = prepare(args)
+    print(json.dumps(result, sort_keys=True))
