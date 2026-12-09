@@ -50,6 +50,11 @@ The [network-owned persistence proposal](../munin-master-profile/README.md) save
 the same UUID/settings without reactivation. It requires separate mutation
 approval and has not executed; the IPv4 reservation remains unchanged.
 
+New peer reviews bind the checkout files verified by the before, after and
+recovery diagnostics. All three child seals must report identical paths and
+hashes. The parent checks these inputs before publication. For an older review,
+its original runner and recorded input list govern verification.
+
 ## Host identity instead of a global-address list
 
 Use one explicitly observed Ethernet MAC as the source of two IPv6-only policies:

@@ -171,8 +171,6 @@ def prepare(args):
     spec['prepared_epoch'] = int(time.time())
     spec['ntp_repo'] = str(args.ntp_repo.resolve())
     spec['diagnostic_runner'] = str(args.ntp_repo.resolve() / 'ntpsec/scripts/run-nts-transport-inspection.py')
-    spec['execution_inputs'] = {str(x.resolve()): r.sha(x.read_bytes())
-                                for x in (args.ntp_repo / 'ntpsec/scripts').glob('*.py')}
     # Current sealed tool checks; no live contact occurs while sealing.
     args.output.mkdir(mode=0o700)
     spec['children'] = {}
@@ -185,8 +183,17 @@ def prepare(args):
         result = subprocess.run(command, capture_output=True, timeout=60, cwd=args.ntp_repo)
         r.require(result.returncode == 0, 'offline diagnostic seal failed')
         sealed = json.loads(result.stdout)
+        inputs = sealed.get('checkout_inputs', {})
+        r.require(isinstance(inputs, dict) and spec['diagnostic_runner'] in inputs,
+                  'diagnostic seal must identify its checkout inputs')
+        if label == 'before':
+            spec['execution_inputs'] = inputs
+        else:
+            r.require(inputs == spec['execution_inputs'], 'checkout inputs differ between diagnostic seals')
         spec['children'][label] = {'sha256': sealed['sha256']}
         expiries.append(sealed['expires_epoch'])
+    for path, digest in spec['execution_inputs'].items():
+        r.require(r.sha(Path(path).read_bytes()) == digest, 'checkout input changed during preparation')
     spec['expires_epoch'] = min(expiries)
     spec['start_before_epoch'] = min(expiries) - 7200
     schema = args.openapi.read_bytes()
@@ -196,13 +203,9 @@ def prepare(args):
     spec['evidence_sha256'] = {name: r.sha(r.private(evidence / name)) for name in
                               ('inspection-acceptance.json', 'unifi-report.json',
                                'readback-1-0-result.json', 'readback-1-1-result.json', 'cleanup-0-result.json')}
-    docs = args.ntp_repo / 'ntpsec'
     files = {name: (HERE / name).read_bytes() for name in ('run.py', 'policy.py', 'prepare.py', 'README.md')}
     files.update({'tests.py': (HERE / 'tests/test_policy.py').read_bytes(),
                   'network-access.md': (HERE.parent / 'UNIFI_ACCESS.md').read_bytes(),
-                  'architecture.md': (docs / 'docs/ntp-architecture-deployment-plan-v1.0.md').read_bytes(),
-                  'operations.md': (docs / 'docs/OPERATIONS.md').read_bytes(),
-                  'history.md': (docs / 'HISTORY.md').read_bytes(),
                   'api-schema.json': schema, 'spec.json': r.encoded(spec),
                   'baseline.json': r.encoded(baseline), 'candidates.json': r.encoded(p.candidates(spec))})
     review = f'''# IPv6 NTP permits: {args.operation_id}

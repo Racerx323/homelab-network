@@ -349,138 +349,36 @@ cannot execute. Repaired J1 rollback preserves both rules and the corrected grou
 
 ## Default LAN production scope
 
-Phase 6 will redirect externally addressed IPv4 and IPv6 UDP/123 requests arriving
-from any Default LAN client, including newly joined devices and clients using
-temporary IPv6 addresses. Exempt both NTP servers as sources, preserve direct
-queries to local time servers, and leave other LANs, protocols and ports outside
-the redirect. Keep the existing server upstream permits and client WAN deny.
+**December 8 decision:** Aaron cancelled production IPv6 NTP redirection. The current UniFi GUI does not provide the required durable device-scoped redirect, and the Default LAN cannot advertise IPv6 NTP servers through the current configuration. Reconsider if UniFi adds suitable support. No further phone captures, selector trials or permanent IPv6 rules are planned.
 
-Today the IPv4 pair sends nine selected clients to j2-svntp1 (.51); IPv6 has
-no redirect. After the observation and controlled IPv6 trial, qualify the
-controller's ingress, external-destination and server-exclusion matches, then
-widen the IPv4 pair and deploy the IPv6 pair one family at a time. Each pair
-has one selected backend and a return rule restricted to redirected traffic.
-Verify that a client outside the original list receives a matching reply from
-the address it queried, both servers retain upstream access, and direct local
-queries and other networks are unaffected. For rollback, restore the exact
-nine-client IPv4 pair and remove the new IPv6 pair. Preserve the nine-member
-list for that recovery. Publication and handover require separate approval.
+The [December 8 IPv4 handback](/home/aaron/code/.local-evidence/homelab-network/current/phase6-ipv4-handback-20261208-v1/outcome.md) returned the nine-client redirect to .50. The peer .51 remains available for manual handover.
 
-### LAN-wide rule qualification, December 6
+Keep the nine-client IPv4 redirect, DHCPv4 Option 42, both servers’ upstream permits and the IPv6 WAN deny. Both servers continue to offer direct IPv6 NTP on Default LAN.
 
-**Hold production publication for both families.** The installed Network
-11.1.61 editor describes interface, address/group, network, IPv6 interface-ID,
-UDP and port filters. Its DNAT object binds the ingress interface; its SNAT
-object binds the egress interface. The retained form serializer exposes no
-original-destination, connection-DNAT-state or originating-rule selector.
-Its NAT source choices also do not include the MAC filter used by the firewall.
-The IPv6 user NAT hooks exist but have no deployed user rule. These are limits
-of the verified controller path; a kernel capability alone cannot fill them.
-[Form fields](/home/aaron/code/.local-evidence/homelab-network/current/phase6-ntp-ipv6-nat-inspection-20261206-v1/form.out) ·
-[Gateway hooks](/home/aaron/code/.local-evidence/homelab-network/current/phase6-ntp-ipv6-nat-inspection-20261206-v1/gateway.out)
+### Device-scoped IPv6 rule qualification, December 8
 
-| Required match or action | IPv4 proposal | IPv6 proposal |
+Historical investigation, closed by the decision above. The proposed checks below are retained for reference.
+
+| Rule | Match | Translation |
 | --- | --- | --- |
-| Client ingress and service | Default LAN (br0), UDP destination port 123, any source port. Newly joined clients need no individual entry. | Same ingress and ports. Match independently of a client's temporary or delegated address. |
-| Server source exemption | Invert the existing two-address Local Servers: NTP group on DNAT. Verify generated rule excludes .50 and .51. | Exclude both servers for all egress source addresses. Current firewall MAC permits survive but do not bypass prerouting DNAT. Neither two ULAs nor two observed global addresses establish a persistent exemption. A two-device, renumbering-safe NAT exclusion remains unqualified. |
-| External destination | Redirect only destinations routed to External, excluding gateway services, local and inter-VLAN destinations and other internal routes. | Same, including locally routed global IPv6 prefixes. Excluding just the ULA range would still capture internal traffic. |
-| Selected translation | Update the existing redirect to the selected backend, currently 10.1.0.51:123. | Create one redirect to [fd36:5aa8:6971:1::51]:123 for a peer-first deployment. Bind any later handback separately. |
-| Same-LAN return | On br0 egress, SNAT only this redirect's connections to 10.1.0.1 when the translated destination is .51 UDP/123. | On br0 egress, same connection restriction, translated destination ::51 UDP/123, translated source fd36:5aa8:6971:1::1. Leave translated source port unset for both families. |
+| Redirect (DNAT) | Default LAN ingress, selected client IPv6 source, approved external destination, UDP destination port 123 | Selected local NTP server, UDP/123 |
+| Return (SNAT) | Default LAN egress, same selected source, translated backend address, UDP destination port 123 | Gateway LAN ULA, automatic port mapping |
 
-**Two common gaps.** Ingress on br0 also sees requests routed to other LANs.
-The inspected DNAT serializer has no WAN-egress or External-zone predicate.
-An inverted destination group is a possible approximation only after its
-membership covers all internal routes and has an owner for route/prefix changes.
-At SNAT, a redirected request and an explicitly routed query to the same backend
-can have identical source, translated destination and UDP port. The reviewed
-fields cannot distinguish them. Broadening the old nine-source return rule or
-using an any-source LAN masquerade would mask other traffic. Same-link direct
-queries normally bypass the gateway; that does not resolve the routed case.
+The [LoRa exchange](/home/aaron/code/.local-evidence/homelab-network/current/phase6-lora-trial-20261208-v1/continuation/api/exchange.json) qualifies this pair for its observed global source and the test destination `2001:db8::123`. The server sees the gateway as the source for redirected requests. The return rule can also mask an explicitly gateway-routed request from that selected client to the backend. Check that overlap when adding a client. Keep direct local addresses out of the redirect destination list.
 
-**Rollback and acceptance.** Stage one family at a time after observation.
-For IPv4 retain whole objects for redirect ID
-`bacb722e-10c6-454d-a222-f92b26df1596` (index 0) and return ID
-`d1721341-623c-4b63-9a23-8d61c078c344` (index 1). Preserve the nine-member
-group and its ID. Publish the qualified return change first, then the redirect.
-To withdraw, restore the redirect by ID first, then the return object, using
-the exact captured objects including unknown fields. For IPv6 record each new
-ID at creation, withdraw the redirect first and then its return rule; on a
-partial save undo only the verified change. Verify current identity and content
-before every inverse and hold on unexpected edits. Read back original objects,
-relative order and unchanged upstream permits/deny after convergence. Use fresh
-UDP tuples to verify ordinary IPv4 redirection, IPv6 baseline and direct access.
-[Original objects and order](/home/aaron/code/.local-evidence/homelab-network/current/phase6-ntp-ipv6-nat-inspection-20261206-v1/controller.json) ·
-[Server firewall permits](/home/aaron/code/.local-evidence/homelab-network/current/phase6-ntp-ipv6-nat-inspection-20261206-v1/policies.json)
+**LoRa.** The [appliance readback](/home/aaron/code/.local-evidence/homelab-network/current/phase6-device-qualification-20261208-v1/lora.out) showed chrony configured with `pool.ntp.org`. All six network sources in the snapshot used IPv4, including both local servers. No ordinary external IPv6 destination was observed. The global and ULA addresses shared the Ethernet-derived IID `7276:ffff:fe03:127a`; the global prefix has a finite advertised lifetime. The exact /128 worked in the trial. For persistent use, the installed editor exposes an IID match, but its compiled match on both rules and behavior after renumbering still need verification. Record the actual external IPv6 destination and check LoRa’s selected source and route to it before proposing a permanent rule. Pool membership can change.
 
-The bounded LoRa trial can qualify translation for its named source and test
-destination. Production qualification additionally requires a client outside
-the original list, direct local and routed-local controls, both servers' own
-upstream traffic and the original external reply address on both families.
-Before drafting controller writes, establish a supported persistent way to
-express the missing matches or review a topology that routes backend replies
-through the gateway without client-masking SNAT. This proposal authorizes
-neither a topology change nor a broader match.
+**Aaron’s Pixel 9 Pro XL.** Aaron supplied a UniFi flow showing the Default LAN WAN deny blocked one ordinary IPv6 UDP/123 request to `2001:4860:4806:8::`. This identifies a production destination for this phone. The event contains one source address and no timestamp. The phone’s source port was ephemeral; leave the source port unrestricted. [Operator-supplied flow](/home/aaron/code/.local-evidence/homelab-network/current/phase6-device-qualification-20261208-v1/pixel-blocked-flow.json)
 
-### Route-based production decision, December 6
+**Gateway SSH check, December 8.** The br0 neighbor cache associated nine distinct global IPv6 addresses in the same /64 with the Pixel’s MAC, including the address in Aaron’s flow. A single IID cannot cover all those addresses. The scoped firewall-log search found no matching NTP record, and a 30-second passive capture saw no matching packet. Which source the phone uses for its next NTP request remains open. To observe it, filter on br0 ingress for the phone’s Ethernet source, IPv6 and UDP destination port 123. [Neighbor and log evidence](/home/aaron/code/.local-evidence/homelab-network/current/phase6-device-qualification-20261208-v1/pixel-ssh-ntp-history.json) · [Capture counts](/home/aaron/code/.local-evidence/homelab-network/current/phase6-device-qualification-20261208-v1/pixel-ssh-passive.err)
 
-The single-client IPv6 trial and the LAN-wide policy answer different questions.
-The following traces use the Default LAN (br0, 10.1.0.0/22), its ULA and delegated
-global /64, the serving backend .51/::51, and the recorded IoT and Guest routed
-networks. These are expected paths under the proposal. The inspection did not
-capture a phone exchange or survey all routed clients.
+**Remaining selector check.** Compare a later ordinary flow attributed to the same phone after its IPv6 source changes. The [installed NAT editor](/home/aaron/code/.local-evidence/homelab-network/current/phase6-ntp-ipv6-nat-inspection-20261206-v1/form.out) exposes address, address group, network and IID matches. UniFi’s MAC attribution in the firewall event does not establish a MAC match in NAT. Before permanent publication, verify a supported selector on both trial rules across that change. An exact /128 can support a separately approved short trial after a fresh source readback.
 
-| Traffic | IPv4 | IPv6 |
-| --- | --- | --- |
-| Phone on Default LAN, external NTP | An off-link request goes to br0. DNAT to .51 plus return SNAT to .1 makes the reply traverse the gateway for reverse translation. Today only the nine listed sources match. | The same path would use ::51 and ::1. The installed policy has no IPv6 redirect; a non-exempt external request is subject to the WAN deny. LoRa's route read independently shows the off-link path via the gateway. |
-| Client explicitly queries a local server | The master has a connected /22 route to .51 via eth0, without a gateway. Its ordinary query bypasses both NAT hooks. A client with a different prefix or explicit route can send local traffic via the gateway. | The master likewise has a connected route to the peer ULA via eth0. Reaching a local target by a routed address or from a different VLAN is a different path. |
-| Either server queries an upstream | Both fixed server addresses are in the existing two-member server group. An inverted source-group DNAT match on Default LAN can exclude them before their existing upstream permits are evaluated. | The upstream permits identify both NICs by MAC. The replacement actually used a global address ending 3cc7:9854:98ac:2f5a, different from its ULA's ::50 suffix. An inverted ULA list misses this source. The editor's single IID match does not establish an all-address, two-server exemption across renumbering. |
-
-**What the routes establish.** The master is a real local consumer with direct
-routes in both families. IoT (VLAN 200) and Guest (VLAN 400) have paths routed
-separately from Default LAN; their DHCPv4 NTP advertisements are disabled.
-The controller has an allow policy from Default LAN to IoT. A request from
-Default LAN to an NTP endpoint there could therefore hit a destination-any
-redirect, even though that endpoint is internal. No intentional routed-local
-NTP exchange was identified in the reviewed records. Neither those policy rows
-nor the lack of a packet receipt establishes actual use or absence.
-Conversely, an IoT/Guest request entering its own VLAN misses a DNAT rule bound
-to br0 ingress. If allowed through, it could still hit an unrestricted br0
-**egress** SNAT on its way to .51/::51. Preserve that distinction.
-
-Source identity matters to the backend's LAN restrictions, per-source rate
-limits and KoD. Masking a routed request as the gateway can change access as
-well as attribution. Restricting IPv4 SNAT source to the Default LAN /22 would
-avoid masking ordinary IoT/Guest sources, but would still mask any routed
-Default-LAN-to-backend query. Keep the working list-scoped exception as approved;
-the evidence does not justify generalizing it.
-
-**IPv4 decision:** retain the working pair. A controller-managed LAN-wide ingress
-match and fixed server exemptions are feasible. The next useful check is whether
-a bounded, passive observation on br0 sees routed direct UDP/123 to either
-server, and whether a complete destination exclusion can track all internal
-routes (including VPN and future routes). If exact redirect-only SNAT remains
-required, traffic sampling alone cannot satisfy it. Consider a routed backend
-whose return path traverses the gateway without SNAT, under separate design
-review, or obtain an explicit disposition for the precise overlap.
-
-**IPv6 decision:** retain the existing WAN deny and server permits. Proceed only
-with the separately scoped LoRa trial after the observation. Before considering
-LAN-wide DNAT, obtain installed-controller evidence of an exemption covering
-both servers' actual upstream identities across prefix changes, or assess a
-separate server network outside client ingress. A changing phone address itself
-is no obstacle to an ingress match. The retained NAT serializer exposes address,
-network, group and individual IID matches; it provides no verified equivalent to
-the two-MAC firewall permit. No kernel-only rule or guessed dynamic group is
-part of either proposal.
-
-[Master route lookups](/home/aaron/code/.local-evidence/homelab-network/current/svmf-network-readiness-20261020-v1/stdout.txt) ·
-[Current observation client bindings](/home/aaron/code/.local-evidence/homelab-ntp/current/phase4-ntp-observation-20261206-v1/inputs/spec.json) ·
-[LAN definitions and NAT objects](/home/aaron/code/.local-evidence/homelab-network/current/phase6-ntp-ipv6-nat-inspection-20261206-v1/controller.json) ·
-[Firewall policies](/home/aaron/code/.local-evidence/homelab-network/current/phase6-ntp-ipv6-nat-inspection-20261206-v1/policies.json) ·
-[Replacement upstream source](/home/aaron/code/.local-evidence/homelab-network/current/phase4-ntp-ipv6-permit-20261202-v2/after/stdout.jsonl) ·
-[Peer access restrictions](../../homelab-ntp/ntpsec/configs/j2-svntp1-ntp.conf)
+For a separately approved publication, capture controller objects and rule order, publish the return rule before the redirect, and verify each compiled gateway match. Test with a fresh UDP tuple and correlate the request and reply at client, gateway and peer. Verify ordinary direct local queries and both servers’ upstream access. Withdraw the redirect before the return rule by verified ID and compare the restored controller and gateway state. Retain the existing IPv4 pair throughout.
 
 ## Phase 6 proposal for IPv6 client redirection
+
+This proposal was cancelled on December 8. The trial and its withdrawal remain part of the project record.
 
 The following client records support the bounded IPv6 trial and rollback baseline.
 Production coverage follows the [Default LAN scope](#default-lan-production-scope).
@@ -513,7 +411,7 @@ from IPv4 would select unverified devices. [IPv4 group baseline](/home/aaron/cod
    dependency order after exact readback. Stop on unexpected changes. Prove original
    rules, order and traffic behavior after convergence. Test later IPv6 handover and
    restoration separately. Execution requires a network-owner review with measured
-   settling bounds; keep the active observation undisturbed.
+   settling bounds; preserve ordinary NTP service.
 
 ### December 6 client inspection
 
@@ -524,10 +422,10 @@ LoRa (.52) qualified as the controlled-client candidate. Its [terminal route rea
 history for .1.79, .2.120 and .3.23 (all under 10.1). The .2.130 and .3.1
 rows had no IPv6 history in this capture. Neither 10.1.0.3 nor 10.1.0.4
 matched a last-known address or a configured reservation. These gaps leave
-IPv6 capability unresolved. None of the nine has yet passed a redirected
+IPv6 capability unresolved. At the December 6 inspection, none of the nine had passed a redirected
 IPv6 query or return-path check. [December 6 inspection](/home/aaron/code/.local-evidence/homelab-ntp/current/phase4-inventory-dns-client-20261206-v1/outcome.md)
 
-The December 6 controller and gateway inspection confirmed IPv6 DNAT and SNAT in the installed NAT editor. Both relevant routes use br0. The [LoRa trial and withdrawal review](/home/aaron/code/.local-evidence/homelab-network/current/phase6-ntp-ipv6-nat-inspection-20261206-v1/review.md) limits the redirect to one observed client and one off-link destination. Controller publication, gateway translation, reply delivery and withdrawal remain untested.
+The December 6 controller and gateway inspection confirmed IPv6 DNAT and SNAT in the installed NAT editor. Both relevant routes use br0. The [LoRa trial and withdrawal review](/home/aaron/code/.local-evidence/homelab-network/current/phase6-ntp-ipv6-nat-inspection-20261206-v1/review.md) limits the redirect to one observed client and one off-link destination. The [December 8 trial](/home/aaron/code/.local-evidence/homelab-network/current/phase6-lora-trial-20261208-v1/outcome.md) verified controller publication, gateway translation, LoRa reply delivery and withdrawal for this source and destination. Both temporary rules were removed. The device-scoped qualification above governs further coverage.
 
 ### LoRa trial measurement commands
 
@@ -571,23 +469,3 @@ the correlated response, rejected a mismatched originate timestamp, captured
 the seven test datagrams matching the filter and excluded unrelated UDP traffic.
 Target command availability, gateway interface visibility and actual translation
 remain live checks.
-
-### Default LAN clients with a fixed external time server
-
-The production objective includes unmanaged endpoints such as phones that send
-ordinary IPv6 NTP to an external server of their own choosing. DHCPv4 Option 42
-continues to advertise the local servers. Inspection of the installed Network
-11.1.61 LAN editor found IPv6 DNS and address controls but no verified native
-DHCPv6 NTP or repeated Option 56 control. Advertising a server depends on the
-client using it. [Installed editor inspection](/home/aaron/code/.local-evidence/homelab-network/current/phase6-dhcpv6-ntp-20261206/editor.txt)
-
-The LoRa trial remains limited to one source and one test destination. For the
-approved production scope, qualify a Default LAN ingress match for all
-clients' off-link UDP/123 requests, including changing IPv6 privacy addresses.
-Exclude both time servers across all their source addresses, preserve direct
-local service and the WAN deny, and verify the return rule cannot mask unrelated
-traffic. Bind actual controller-supported exclusions before proposing a broad
-rule. Use one selected backend and bind the destination and return rules
-together for handover. The controlled-client trial supplies the Phase 6 path evidence. Observing a
-phone on Wi-Fi is optional corroboration when a device-specific result is wanted. Cellular, tunneled traffic and time
-obtained through other protocols fall outside this redirect.
