@@ -31,12 +31,12 @@ Here's a high-level look at the components and structure of my home network.
 ```mermaid
 flowchart LR
   A[AT&T Internet]
-  A -->|2.5 GbE| B[UDM-SE]
-  B -->|10 GbE| C[Aggregation]
+  A -->|2.5 GbE| B[UDM-Beast]
+  B -->|20 GbE| C[Aggregation]
   B -->|FE| D[PDU Pro]
+  B -->|FE| N[UPS 2U]
   C -->|20 GbE| E[Pro 48 POE]
-  C -->|20 GbE| G[Pro XG 24]
-  C -->|20 GbE| F[XG 6 POE]
+  C -->|20 GbE| G[Pro XG 24 POE]
   E -->|1 GbE| H[AC Mesh]
   E -->|1 GbE| I[Lite 8 POE]
   E -->|1 GbE| J[AC Mesh]
@@ -44,7 +44,6 @@ flowchart LR
   E -->|1 GbE| Q[LoRaWAN Gateway]
   K -->|WiFi 5| L[USP Strip]
   E -->|1 GbE| M[Lite 8 POE]
-  M -->|1 GbE| N[Flex 10 GbE]
   E -->|1 GbE| O[AC HD]
   E -->|1 GbE| P[Flex Mini]
 ```
@@ -58,13 +57,11 @@ flowchart LR
 
 | Device              | Model                  | Role(s)                               | Notes                                      |
 | ------------------- | ---------------------- | ------------------------------------- | ------------------------------------------ |
-| Router              | Ubiquiti UDM-SE        | Gateway, Firewall, DHCP Server        | ...                                        |
+| Router              | Ubiquiti UDM-Beast     | Gateway, Firewall, DHCP Server        | ...                                        |
 | Switch              | Ubiquiti Aggregation   | Core Switch                           | ...                                        |
 | Switch              | Ubiquiti Pro 48 POE    | Access Switch                         | ...                                        |
-| Switch              | Ubiquiti Pro XG 24     | Access Switch                         | ...                                        |
-| Switch              | Ubiquiti XG 6 POE      | Access Switch                         | ...                                        |
+| Switch              | Ubiquiti Pro XG 24 POE | Access Switch                         | ...                                        |
 | Switch              | Ubiquiti Lite 8 POE    | Access Switch                         | ...                                        |
-| Switch              | Ubiquiti Flex 10 GbE   | Access Switch                         | ...                                        |
 | Switch              | Ubiquiti Flex Mini     | Access Switch                         | ...                                        |
 | Access Point        | Ubiquiti AP AC HD      | Wi-Fi Access                          | ...                                        |
 | Access Point        | Ubiquiti AP AC Mesh    | Wi-Fi Access                          | ...                                        |
@@ -75,7 +72,7 @@ flowchart LR
 
 | Service             | Platform / Host        | Purpose                               | Notes                                      |
 | ------------------- | ---------------------- | ------------------------------------- | ------------------------------------------ |
-| UniFi Controller    | UDM-SE                 | Manages UniFi devices                 | ...                                        |
+| UniFi Controller    | UDM-Beast              | Manages UniFi devices                 | ...                                        |
 | The Things Stack    | Community Edition      | LoRaWAN Network Server                | ...                                        |
 <!-- | ...                 | ...                    | ...                                   | ...                                        | -->
 
