@@ -203,7 +203,7 @@ literal endpoints, SNI/hostname/Host, response bounds and no-redirect behavior
 remain enforced. [Seven tests](test_qualify_graph.py) cover descent, bounds,
 scope, archive integrity, frozen helper and replay. The old consumed archive
 cannot authorize this new stage. The Apache owner separately prepares the
-[IPv6 access proposal](../../../homelab-monitoring-observability/Apache2/docs/munin-ipv6-access-review.md);
+[IPv6 access proposal](../../../homelab-server-configs/Apache2/docs/munin-ipv6-access-review.md);
 no Apache mutation is part of graph qualification.
 
 ## Retained preflight failure diagnostic

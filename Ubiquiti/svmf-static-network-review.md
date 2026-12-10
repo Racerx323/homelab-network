@@ -201,7 +201,7 @@ is also consumed. The old run's actual status was not retained; these responses
 are subsequent observations.
 
 The operator identifies Apache as the server and moved the supplied configuration
-into the [repository vhost](../../homelab-monitoring-observability/Apache2/configs/001-munin.theama.co-ssl.conf).
+into the [repository vhost](../../homelab-server-configs/Apache2/configs/001-munin.theama.co-ssl.conf).
 At capture, the supplied bytes matched the frozen qualification candidate and
 enabled vhost on disk. Its ServerName and explicit port-80
 HTTPS redirect match these observations. Captured `Require ip` lists contain
@@ -231,14 +231,14 @@ and PNG signature. Its exact discovered path is
 `/munin-cgi/munin-cgi-graph/J1-SVMF/J1-SVMF/apache_accesses-day.png`.
 No SSH, configuration change or service action occurred. Its receipt is consumed;
 graph freshness is not established. The Apache owner's
-[IPv6 access review](../../homelab-monitoring-observability/Apache2/docs/munin-ipv6-access-review.md)
+[IPv6 access review](../../homelab-server-configs/Apache2/docs/munin-ipv6-access-review.md)
 defines four ULA ACL additions over that original captured baseline. Their
 subsequent deployment is accepted below.
 
 The Apache owner qualified configuration testing, graceful reload and restoration:
 eight offline contracts, eight native transaction cases and an actual invalid
 configuration/graceful-rejection check passed with Apache 2.4.68. The
-[deployment workflow](../../homelab-monitoring-observability/Apache2/docs/acl-deployment.md)
+[deployment workflow](../../homelab-server-configs/Apache2/docs/acl-deployment.md)
 is sealed as `svmf-apache-acl-20261020-v1`, archive SHA-256
 `23aafda870c8cf1dc9863c48c5402ed8aa8306a06838c5d081f40760e0800941`.
 No production contact occurred during qualification. The subsequently approved
