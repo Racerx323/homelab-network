@@ -11,8 +11,7 @@ the source discrepancy and missing backend enforcement; it does not prove access
 control. The existing permanent-source allowlist remains unchanged.
 
 `homelab-network` owns this policy and host-network implementation. Proxy network
-changes require coordination with `homelab-dns`, which owns those HA hosts and
-Keepalived. `homelab-server-configs/Caddy` owns Caddy configuration and publication;
+changes require coordination with `homelab-dns` for those HA hosts and with `homelab-server-configs/Keepalived` for VIP ownership. `homelab-server-configs/Caddy` owns Caddy configuration and publication;
 Nautobot owns runtime binding and startup dependencies. This document does not
 activate a second Nautobot operation or authorize Caddy publication.
 

@@ -21,8 +21,8 @@ availability is confirmed. The consumed standby bundle must not be reused or edi
 
 ## Proposed sequence
 
-Keep this a one-node maintenance operation. Use the DNS owner's existing
-[service-stop and delayed-failback procedure](../../../homelab-dns/Keepalived/docs/keepalived-dual-stack-runbook.md#phase-9-controlled-service-stop-failover)
+Keep this a one-node maintenance operation. Use the Keepalived owner's existing
+[service-stop and delayed-failback procedure](../../../homelab-server-configs/Keepalived/docs/keepalived-dual-stack-runbook.md#phase-9-controlled-service-stop-failover)
 to let the qualified standby carry DNS and proxy traffic while the primary route
 changes. Do not redesign Caddy or change Keepalived priorities, addresses or health
 thresholds. Because the cluster couples DNS and Caddy ownership, verify all four

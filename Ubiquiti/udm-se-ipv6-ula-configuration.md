@@ -328,7 +328,7 @@ The related node configurations are recorded in:
 - [pihole00 IP configuration](pihole00-ip-configuration.md)
 
 Detailed Keepalived deployment and Windows validation runbooks are stored in
-the `homelab-dns` repository:
+the `homelab-server-configs` repository:
 
 ```text
 Keepalived/docs/keepalived-dual-stack-runbook.md
