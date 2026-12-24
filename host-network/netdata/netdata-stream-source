@@ -1,0 +1,46 @@
+#!/bin/bash
+set -euo pipefail
+case $(hostname -s) in
+    j1-svpihole0) suffix=53 ;;
+    j1-svpihole00) suffix=54 ;;
+    *) exit 64 ;;
+esac
+parent=fd36:5aa8:6971:1::83
+source_ip=fd36:5aa8:6971:1::$suffix
+route=(table 19999 "$parent/128" dev eth0 src "$source_ip")
+rule=(priority 19999 to "$parent/128" ipproto 6 dport 19999 lookup 19999)
+read_policy() {
+    local tables rules
+    tables=$(ip -6 route show table all)
+    rules=$(ip -6 rule list)
+    entries=$(awk '/ table 19999( |$)/' <<<"$tables")
+    policies=$(awk '$1=="19999:" || /lookup 19999( |$)/' <<<"$rules")
+}
+verify() {
+    read_policy
+    [[ $entries != *$'\n'* && $entries == "$parent dev eth0 table 19999 "* && " $entries " == *" src $source_ip "* ]]
+    [[ $policies != *$'\n'* && $policies =~ ^19999:[[:space:]]+from\ all\ to\ fd36:5aa8:6971:1::83\ ipproto\ (tcp|6|ipproto-6)\ dport\ 19999\ lookup\ 19999[[:space:]]*$ ]]
+    ip -6 route get "$parent" ipproto 6 dport 19999 | grep -F "src $source_ip "
+}
+case ${1:-} in
+    start)
+        read_policy
+        [[ -z $entries && -z $policies ]]
+        ip -6 -o addr show dev eth0 | grep -F " $source_ip/64 " | grep -Ev 'tentative|dadfailed'
+        ip -6 route add "${route[@]}"
+        trap 'ip -6 route del "${route[@]}"' EXIT
+        ip -6 rule add "${rule[@]}"
+        trap 'ip -6 rule del "${rule[@]}" && ip -6 route del "${route[@]}"' EXIT
+        verify
+        trap - EXIT
+        ;;
+    check) verify ;;
+    stop)
+        verify
+        ip -6 rule del "${rule[@]}"
+        ip -6 route del "${route[@]}"
+        read_policy
+        [[ -z $entries && -z $policies ]]
+        ;;
+    *) exit 64 ;;
+esac
