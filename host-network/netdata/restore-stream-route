@@ -1,0 +1,25 @@
+#!/bin/bash
+# NetworkManager dispatcher. Never replace rules or change general routing.
+set -euo pipefail
+[[ ${1:-} == eth0 && ${2:-} == up ]] || exit 0
+case $(hostname -s) in
+    j1-svpihole0) node=53 ;;
+    j1-svpihole00) node=54 ;;
+    *) exit 64 ;;
+esac
+systemctl is-active --quiet netdata-stream-source.service || exit 0
+helper=/usr/local/libexec/netdata-stream-source
+if "$helper" check >/dev/null; then exit 0; fi
+parent=fd36:5aa8:6971:1::83
+source_ip=fd36:5aa8:6971:1::$node
+tables=$(ip -6 route show table all)
+rules=$(ip -6 rule list)
+policy=$(awk '$1=="19999:" || /lookup 19999( |$)/' <<<"$rules")
+[[ $policy != *$'\n'* && $policy =~ ^19999:[[:space:]]+from\ all\ to\ fd36:5aa8:6971:1::83\ ipproto\ (tcp|6|ipproto-6)\ dport\ 19999\ lookup\ 19999[[:space:]]*$ ]]
+[[ ! $tables =~ [[:space:]]table[[:space:]]19999([[:space:]]|$) ]]
+ip -6 -o addr show dev eth0 | grep -F " $source_ip/64 " | grep -Ev 'tentative|dadfailed|deprecated'
+route=(table 19999 "$parent/128" dev eth0 src "$source_ip")
+ip -6 route add "${route[@]}"
+trap 'ip -6 route del "${route[@]}"' EXIT
+"$helper" check
+trap - EXIT

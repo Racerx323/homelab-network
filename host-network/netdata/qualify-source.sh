@@ -31,6 +31,25 @@ for node in 53 54; do
     verify_socket "$permanent" 19999
     ip -6 route get "$parent" ipproto 6 dport 8443 | grep -F "src $vip "
     verify_socket "$vip" 8443
+    if [[ -x /test/restore-stream-route ]]; then
+        hostname() {
+            if [[ $node == 53 ]]; then echo j1-svpihole0; else echo j1-svpihole00; fi
+        }
+        systemctl() { [[ $* == 'is-active --quiet netdata-stream-source.service' ]]; }
+        export -f hostname systemctl
+        export node
+        install -Dm755 /test/netdata-stream-source /usr/local/libexec/netdata-stream-source
+        ip -6 route del table 19999 "$parent/128" dev eth0 src "$permanent"
+        /test/restore-stream-route eth0 down
+        verify_socket "$vip" 19999
+        ip -6 rule add priority 19999 to "$parent/128" lookup 19998
+        if /test/restore-stream-route eth0 up; then exit 1; fi
+        ip -6 rule del priority 19999 to "$parent/128" lookup 19998
+        /test/restore-stream-route eth0 up
+        /test/restore-stream-route eth0 up
+        verify_socket "$permanent" 19999
+        verify_socket "$vip" 8443
+    fi
     ip -6 addr del "$vip/64" dev eth0
     ip -6 route get "$parent" ipproto 6 dport 19999 | grep -F "src $permanent "
     verify_socket "$permanent" 19999

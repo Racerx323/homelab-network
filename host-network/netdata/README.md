@@ -10,8 +10,8 @@ and Python 3. From this repository run
 
 ```bash
 podman run --rm --pull=never --network=none --cap-add=NET_ADMIN \
-  --entrypoint /bin/bash -i localhost/caddy-application-validation:local \
-  <host-network/netdata/qualify-source.sh
+  -v "$PWD/host-network/netdata:/test:ro" --entrypoint /bin/bash \
+  localhost/caddy-application-validation:local /test/qualify-source.sh
 ```
 
 The test selects a table only for TCP 19999 to the Parent ULA. It measures
@@ -99,3 +99,23 @@ service timeouts and timer names before reuse.
 3. Verify the Parent charts across both transitions, silent alarms,
    notification queue dispositions and recovery timer removal separately.
    A sampled pass cannot exclude shorter interruptions.
+
+## Restore the stream after a link change
+
+[W-058 incident](../../../homelab-monitoring-observability/changes/2026-12-14-netdata/RESULT.md#december-29-proxy-stream)
+showed that the policy rule can survive loss of its route. The oneshot
+unit stays active. Check the installed helper with its `check` action,
+the route for TCP 19999 and the source of the connected socket.
+
+For a separately approved installation or repair, verify the accepted
+unit and helper first. Install [restore-stream-route](restore-stream-route)
+as root-owned mode 0755 at
+`/etc/NetworkManager/dispatcher.d/90-netdata-stream-source` after verifying
+the path is unused. On eth0 up it repairs only the missing route for a
+running policy with the exact original rule. It refuses conflicting entries.
+Keep the original installer for fresh policy creation. Verify the installed
+dispatcher against the source and the next real link activation on each
+proxy. Preserve the TCP 8443 source and both VIPs. Require TLS and fresh
+Parent data. If recovery fails, inspect routing and the journal. Remove
+only the unchanged dispatcher under authorized recovery. Never restart
+the policy over a partial rule or broaden the Parent allowlist.
